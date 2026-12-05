@@ -72,28 +72,12 @@ def main():
             help="High quality processes the original resolution. Normal enhances a 253 × 253 version, then restores the original output dimensions for detection.",
         )
 
-    sample_dir = PROJECT_ROOT / "openvino_test" / "pipeline_results"
-    samples = {
-        "Seagrass bed": sample_dir / "sample1_seagrass_1_original.jpg",
-        "Lemon damselfish": sample_dir / "sample2_lemon_damsel_1_original.jpg",
-        "Marine shrimp": sample_dir / "sample3_shrimp_1_original.jpg",
-        "Ballan wrasse": sample_dir / "sample4_ballan_wrasse_1_original.jpg",
-    }
-    samples = {name: path for name, path in samples.items() if path.is_file()}
-    source = st.radio("Image source", ["Upload image", "Sample image"], horizontal=True)
     image = None
     image_name = "aquavision_classification"
-    if source == "Upload image":
-        uploaded = st.file_uploader("Choose an underwater image", type=["jpg", "jpeg", "png", "webp"])
-        if uploaded:
-            image = Image.open(uploaded).convert("RGB")
-            image_name = Path(uploaded.name).stem
-    elif samples:
-        selected = st.selectbox("Choose a sample", list(samples))
-        image = Image.open(samples[selected]).convert("RGB")
-        image_name = samples[selected].stem
-    else:
-        st.info("No sample images are available. Upload an image to continue.")
+    uploaded = st.file_uploader("Choose an underwater image", type=["jpg", "jpeg", "png", "webp"])
+    if uploaded:
+        image = Image.open(uploaded).convert("RGB")
+        image_name = Path(uploaded.name).stem
 
     if image is None:
         st.info("Choose or upload an image to continue.")

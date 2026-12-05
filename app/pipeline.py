@@ -1,6 +1,4 @@
-"""AquaVision Inference Pipeline
-Integrates the active FUnIE-GAN V2 generator, YOLO11s OpenVINO, and optional EfficientNet-B0 crop classification.
-"""
+"""AquaVision inference pipeline using PyTorch and Ultralytics YOLO."""
 
 import os
 import sys
@@ -14,60 +12,41 @@ from PIL import Image, ImageDraw, ImageFont
 import torch
 from app.classifier import EfficientNetCropClassifier, canonical_label
 
-# Ensure sandbox-friendly temp cache for OpenVINO and Ultralytics
+# Keep Ultralytics' configuration and caches outside the application tree.
 _temp_cache = os.path.join(tempfile.gettempdir(), "aquavision_cache")
 os.makedirs(_temp_cache, exist_ok=True)
 os.environ["LOCALAPPDATA"] = _temp_cache
 os.environ["APPDATA"] = _temp_cache
 os.environ["YOLO_CONFIG_DIR"] = _temp_cache
-os.environ["OPENVINO_TELEMETRY_OPT_IN"] = "0"
 
-# OpenVINO
-from openvino import Core
-
-# Ultralytics NMS
-from ultralytics.utils import nms
+from ultralytics import YOLO
+from huggingface_hub import hf_hub_download
 
 # Project paths
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FUNIE_DIR = PROJECT_ROOT / "model" / "FUNIE-GAN"
 FUNIE_CKPT_PATH = FUNIE_DIR / "best_generator.zip"
-OPENVINO_DIR = PROJECT_ROOT / "openvino_test"
-OPENVINO_XML_PATH = OPENVINO_DIR / "best.xml"
-OPENVINO_META_PATH = OPENVINO_DIR / "metadata.yaml"
+YOLO_CKPT_PATH = PROJECT_ROOT / "model" / "best(V4).pt"
 CLASSIFIER_DIR = PROJECT_ROOT / "AquaVision_Classification_100plus"
 CLEANED_CLASSIFIER_CHECKPOINT = PROJECT_ROOT / "best_efficientnet_b0_cleaned.zip"
+
+
+def resolve_model_asset(local_path: Path, hub_filename: str) -> Path:
+    """Use a local checkpoint, or download it from the configured HF model repo."""
+    if local_path.is_file():
+        return local_path
+    repo_id = os.environ.get("AQUAVISION_MODEL_REPO")
+    if repo_id:
+        return Path(hf_hub_download(repo_id=repo_id, filename=hub_filename))
+    raise FileNotFoundError(
+        f"Model asset missing: {local_path}. Add it locally or set AQUAVISION_MODEL_REPO "
+        f"to a Hugging Face model repository containing {hub_filename}."
+    )
 
 # Import FUnIEGeneratorV2 from FUNIE_DIR
 if str(FUNIE_DIR) not in sys.path:
     sys.path.insert(0, str(FUNIE_DIR))
 from models import FUnIEGeneratorV2
-
-
-def load_metadata_classes(meta_path: Path) -> Dict[int, str]:
-    """Parse class ID to class name mapping from metadata.yaml without extra dependencies."""
-    classes = {}
-    if not meta_path.exists():
-        return classes
-    with open(meta_path, "r", encoding="utf-8") as f:
-        in_names = False
-        for line in f:
-            stripped = line.strip()
-            if stripped.startswith("names:"):
-                in_names = True
-                continue
-            if in_names:
-                if stripped and ":" in stripped:
-                    parts = stripped.split(":", 1)
-                    try:
-                        cid = int(parts[0].strip())
-                        cname = parts[1].strip().strip('"\'')
-                        classes[cid] = cname
-                    except ValueError:
-                        break
-                else:
-                    break
-    return classes
 
 
 # Color palette for classes (categorized)
@@ -101,8 +80,7 @@ class AquaVisionPipeline:
     def __init__(self):
         self.enhancement_model = None
         self.yolo_model = None
-        self.infer_request = None
-        self.openvino_device = None
+        self.device = "cuda:0" if torch.cuda.is_available() else "cpu"
         self.class_names: Dict[int, str] = {}
         self.classifiers: Dict[str, EfficientNetCropClassifier] = {}
         self.is_loaded = False
@@ -115,16 +93,14 @@ class AquaVisionPipeline:
         return cls._instance
 
     def load_models(self, load_detector: bool = True) -> bool:
-        """Load FUnIE-GAN and optionally the OpenVINO detector."""
+        """Load the enhancement generator and optionally the YOLO detector."""
         if self.is_loaded:
             return True
 
         try:
             # 1. Load the active FUnIE-GAN V2 generator weights
-            if not FUNIE_CKPT_PATH.exists():
-                raise FileNotFoundError(f"FUnIE-GAN checkpoint not found at {FUNIE_CKPT_PATH}")
-
-            ckpt = torch.load(FUNIE_CKPT_PATH, map_location="cpu", weights_only=False)
+            funie_checkpoint = resolve_model_asset(FUNIE_CKPT_PATH, "models/generator.zip")
+            ckpt = torch.load(funie_checkpoint, map_location="cpu", weights_only=False)
             gen = FUnIEGeneratorV2()
             # Generator-only exports are plain state dictionaries; training checkpoints
             # wrap the same weights in `generator_state_dict`.
@@ -138,33 +114,12 @@ class AquaVisionPipeline:
                 self.load_error = None
                 return True
 
-            # 2. Load OpenVINO YOLO11s model
-            if not OPENVINO_XML_PATH.exists():
-                raise FileNotFoundError(f"OpenVINO model not found at {OPENVINO_XML_PATH}")
-
-            core = Core()
-            # Reuse OpenVINO's device-specific compiled model artifacts on later
-            # launches. The first compile still creates the cache.
-            openvino_cache = os.path.join(_temp_cache, "openvino_compiled")
-            os.makedirs(openvino_cache, exist_ok=True)
-            core.set_property({"CACHE_DIR": openvino_cache})
-            available_devices = core.available_devices
-            
-            # Explicitly target GPU. Fail loudly if GPU is not available.
-            target_device = "GPU"
-            if "GPU" not in available_devices and not any("GPU" in d for d in available_devices):
-                raise RuntimeError(
-                    f"OpenVINO Intel GPU device not found! Available devices: {available_devices}. "
-                    "Safety rule: Do not silently switch OpenVINO to CPU without explicit notice."
-                )
-
-            ov_model = core.read_model(str(OPENVINO_XML_PATH))
-            compiled_ov = core.compile_model(ov_model, target_device)
-            self.infer_request = compiled_ov.create_infer_request()
-            self.openvino_device = str(compiled_ov.get_property("EXECUTION_DEVICES"))
-
-            # 3. Load Metadata Class Names
-            self.class_names = load_metadata_classes(OPENVINO_META_PATH)
+            # 2. Load the YOLO checkpoint using the Space's CUDA GPU when present,
+            # otherwise run on CPU.
+            yolo_checkpoint = resolve_model_asset(YOLO_CKPT_PATH, "models/detector.pt")
+            self.yolo_model = YOLO(str(yolo_checkpoint))
+            names = self.yolo_model.names
+            self.class_names = {int(class_id): name for class_id, name in names.items()}
 
             self.is_loaded = True
             self.load_error = None
@@ -179,10 +134,11 @@ class AquaVisionPipeline:
         """Load the cleaned 32-class EfficientNet checkpoint on demand."""
         variant = "Cleaned (32 classes)"
         if variant not in self.classifiers:
-            if not CLEANED_CLASSIFIER_CHECKPOINT.is_file():
-                raise FileNotFoundError(f"Cleaned classifier checkpoint not found: {CLEANED_CLASSIFIER_CHECKPOINT}")
+            classifier_checkpoint = resolve_model_asset(
+                CLEANED_CLASSIFIER_CHECKPOINT, "models/classifier.zip"
+            )
             self.classifiers[variant] = EfficientNetCropClassifier(
-                CLASSIFIER_DIR, checkpoint_path=CLEANED_CLASSIFIER_CHECKPOINT
+                CLASSIFIER_DIR, checkpoint_path=classifier_checkpoint
             )
         return self.classifiers[variant]
 
@@ -309,7 +265,7 @@ class AquaVisionPipeline:
         iou_thres: float = 0.70,
         classes_filter: Optional[List[int]] = None
     ) -> Tuple[List[Dict[str, Any]], float]:
-        """Run YOLO11s object detection via OpenVINO on Intel GPU.
+        """Run YOLO11s object detection with PyTorch on CUDA or CPU.
         
         Args:
             image: PIL Image (RGB)
@@ -323,44 +279,28 @@ class AquaVisionPipeline:
         if not self.is_loaded:
             raise RuntimeError(f"Pipeline models not loaded. Error: {self.load_error}")
 
-        orig_w, orig_h = image.size
-
-        # Preprocessing: 640x640 float32 [0, 1] in NCHW layout
-        resized_640 = image.resize((640, 640), Image.Resampling.BILINEAR)
-        arr_640 = np.asarray(resized_640, dtype=np.float32) / 255.0
-        blob = np.transpose(arr_640, (2, 0, 1))[np.newaxis, ...]
-
         t0 = time.perf_counter()
-        output = self.infer_request.infer([blob])
-        raw_tensor = list(output.values())[0]  # Shape: (1, 40, 8400)
+        prediction = self.yolo_model.predict(
+            source=image.convert("RGB"),
+            imgsz=640,
+            conf=conf_thres,
+            iou=iou_thres,
+            classes=classes_filter,
+            max_det=300,
+            device=self.device,
+            verbose=False,
+        )[0]
         latency_ms = (time.perf_counter() - t0) * 1000.0
 
-        # Postprocessing: NMS via Ultralytics utility
-        pred_torch = torch.from_numpy(raw_tensor)
-        nms_results = nms.non_max_suppression(
-            pred_torch,
-            conf_thres=conf_thres,
-            iou_thres=iou_thres,
-            classes=classes_filter,
-            agnostic=False,
-            max_det=300
-        )
-        det = nms_results[0]
-
         results = []
-        if det is not None and len(det) > 0:
-            scale_x = orig_w / 640.0
-            scale_y = orig_h / 640.0
-            for box in det:
-                x1, y1, x2, y2, conf, cls_id = box.tolist()
-                x1 = max(0.0, min(float(orig_w), x1 * scale_x))
-                x2 = max(0.0, min(float(orig_w), x2 * scale_x))
-                y1 = max(0.0, min(float(orig_h), y1 * scale_y))
-                y2 = max(0.0, min(float(orig_h), y2 * scale_y))
-                cls_id = int(cls_id)
+        if prediction.boxes is not None:
+            for box in prediction.boxes:
+                x1, y1, x2, y2 = box.xyxy[0].tolist()
+                conf = float(box.conf[0])
+                cls_id = int(box.cls[0])
                 class_name = self.class_names.get(cls_id, f"Class {cls_id}")
                 results.append({
-                    "box": [round(x1, 1), round(y1, 1), round(x2, 1), round(y2, 1)],
+                    "box": [round(float(x1), 1), round(float(y1), 1), round(float(x2), 1), round(float(y2), 1)],
                     "confidence": round(conf, 4),
                     "class_id": cls_id,
                     "class_name": class_name,
@@ -518,7 +458,7 @@ class AquaVisionPipeline:
             "original_detections": [],
             "class_counts_enhanced": {},
             "class_counts_original": {},
-            "device": self.openvino_device
+            "device": self.device
         }
 
         t_start_total = time.perf_counter()
