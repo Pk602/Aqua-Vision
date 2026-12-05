@@ -1,0 +1,58 @@
+description: Ultralytics YOLO11s model trained on /kaggle/working/AquaVision_OBSEA_Combined_training.yaml
+author: Ultralytics
+date: "2026-11-24T22:02:21.401142+05:30"
+version: "8.4.216"
+license: AGPL-3.0 License (https://ultralytics.com/license)
+docs: https://docs.ultralytics.com
+stride: 32
+task: detect
+head: Detect
+batch: 1
+imgsz:
+- 640
+- 640
+names:
+  0: OBSEA | Chromis chromis
+  1: OBSEA | Coris julis
+  2: OBSEA | Dentex dentex
+  3: OBSEA | Diplodus cervinus
+  4: OBSEA | Diplodus puntazzo
+  5: OBSEA | Diplodus sargus
+  6: OBSEA | Diplodus vulgaris
+  7: OBSEA | Diver
+  8: OBSEA | Mullus surmuletus
+  9: OBSEA | Muraena helena
+  10: OBSEA | Myliobatidae
+  11: OBSEA | Octopus vulgaris
+  12: OBSEA | Parablennius gattorugine
+  13: OBSEA | Seriola dumerili
+  14: OBSEA | Serranus cabrilla
+  15: OBSEA | Sparus aurata
+  16: OBSEA | Symphodus mediterraneus
+  17: AquaVision | Seagrass - Cymodocea Rotundata
+  18: AquaVision | Seagrass - Cymodocea Serrulata
+  19: AquaVision | Seagrass - Enhalus_acoroides
+  20: AquaVision | Seagrass - Halodule uninervis
+  21: AquaVision | Seagrass - Halophila Ovalis
+  22: AquaVision | Seagrass - Syringodium isoetifolium
+  23: AquaVision | Seagrass - Thalassia hemprichii
+  24: AquaVision | FishCoral - Blackbar devil
+  25: AquaVision | FishCoral - Brown surgeonfish
+  26: AquaVision | FishCoral - Mirror butterfly
+  27: AquaVision | Fish1 - Ballan wrasse
+  28: AquaVision | Fish1 - Pollock
+  29: AquaVision | Fish1 - Crab
+  30: AquaVision | Fish1 - Shrimp
+  31: AquaVision | Jellyfish
+  32: AquaVision | Cuttlefish
+  33: AquaVision | Turtle
+  34: AquaVision | Starfish
+args:
+  data: null
+  batch: 1
+  fraction: 1.0
+  quantize: null
+  nms: null
+  dynamic: false
+channels: 3
+end2end: false

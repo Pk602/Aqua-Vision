@@ -1,0 +1,41 @@
+# Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Training datasets, checkpoints, and model weights (store large assets separately)
+Datasets/
+AquaVision_Classification_100plus/Dataset/
+AquaVision_Classification_100plus/train/
+AquaVision_Classification_100plus/val/
+AquaVision_Classification_100plus/test/
+LSUI_划分/
+test_images/output/
+results/
+diagnostics/
+class_audit/
+FUnIE-GAN Resume/
+openvino_test/pipeline_results/
+openvino_test/v3_backup/
+*.zip
+*.pth
+*.pt
+*.pth.tar
+*.bin
+
+# Experiment output and archives
+*.log
+*.tmp
+*.bak
+*.backup
