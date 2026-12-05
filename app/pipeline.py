@@ -20,7 +20,6 @@ os.environ["APPDATA"] = _temp_cache
 os.environ["YOLO_CONFIG_DIR"] = _temp_cache
 
 from ultralytics import YOLO
-from huggingface_hub import hf_hub_download
 
 # Project paths
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -32,15 +31,11 @@ CLEANED_CLASSIFIER_CHECKPOINT = PROJECT_ROOT / "best_efficientnet_b0_cleaned.zip
 
 
 def resolve_model_asset(local_path: Path, hub_filename: str) -> Path:
-    """Use a local checkpoint, or download it from the configured HF model repo."""
+    """Resolve a checkpoint bundled with the app or explain how to add it."""
     if local_path.is_file():
         return local_path
-    repo_id = os.environ.get("AQUAVISION_MODEL_REPO")
-    if repo_id:
-        return Path(hf_hub_download(repo_id=repo_id, filename=hub_filename))
     raise FileNotFoundError(
-        f"Model asset missing: {local_path}. Add it locally or set AQUAVISION_MODEL_REPO "
-        f"to a Hugging Face model repository containing {hub_filename}."
+        f"Model asset missing: {local_path}. Add the checkpoint as {hub_filename}."
     )
 
 # Import FUnIEGeneratorV2 from FUNIE_DIR
@@ -106,7 +101,7 @@ class AquaVisionPipeline:
             # wrap the same weights in `generator_state_dict`.
             generator_state = ckpt.get("generator_state_dict", ckpt) if isinstance(ckpt, dict) else ckpt
             gen.load_state_dict(generator_state, strict=True)
-            gen.eval()
+            gen.to(self.device).eval()
             self.enhancement_model = gen
 
             if not load_detector:
@@ -118,6 +113,7 @@ class AquaVisionPipeline:
             # otherwise run on CPU.
             yolo_checkpoint = resolve_model_asset(YOLO_CKPT_PATH, "models/detector.pt")
             self.yolo_model = YOLO(str(yolo_checkpoint))
+            self.yolo_model.to(self.device)
             names = self.yolo_model.names
             self.class_names = {int(class_id): name for class_id, name in names.items()}
 
@@ -213,7 +209,7 @@ class AquaVisionPipeline:
             return starts
 
         rgb = np.asarray(image.convert("RGB"), dtype=np.float32) / 255.0
-        source = torch.from_numpy(rgb).permute(2, 0, 1).unsqueeze(0) * 2.0 - 1.0
+        source = (torch.from_numpy(rgb).permute(2, 0, 1).unsqueeze(0) * 2.0 - 1.0).to(self.device)
         y_starts = tile_starts(orig_h)
         x_starts = tile_starts(orig_w)
         output = np.zeros((orig_h, orig_w, 3), dtype=np.float32)

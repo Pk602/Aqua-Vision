@@ -1,8 +1,5 @@
 numpy>=1.26.0,<2.3.0
-Pillow>=11.0.0,<13.0.0
-pandas>=2.0
-streamlit>=1.40
-torch>=2.2
-torchvision>=0.17
+Pillow>=11.0.0,<13.0
+torch==2.8.0
+torchvision==0.23.0
 ultralytics>=8.3
-huggingface_hub>=0.25

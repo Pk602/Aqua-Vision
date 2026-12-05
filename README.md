@@ -3,13 +3,26 @@ title: AquaVision
 emoji: 🌊
 colorFrom: blue
 colorTo: green
-sdk: docker
-app_port: 7860
+sdk: gradio
+python_version: "3.12"
+app_file: app.py
 ---
 
 # AquaVision
 
-Underwater image classification with FUnIE-GAN V2 enhancement, a PyTorch YOLO detector, and an EfficientNet-B0 crop classifier. The detector runs on CUDA when available and otherwise falls back to CPU; OpenVINO is not used.
+Underwater image classification with FUnIE-GAN V2 enhancement, a PyTorch YOLO detector, and an EfficientNet-B0 crop classifier. This Space uses Gradio and Hugging Face ZeroGPU; OpenVINO is not used.
+
+## Hugging Face Space
+
+This Space uses the free ZeroGPU hardware. ZeroGPU currently requires Gradio and a supported PyTorch version. GPU inference is wrapped with `@spaces.GPU` and the models are loaded at app startup.
+
+The Space repository must contain these model checkpoints:
+
+- `model/best(V4).pt` — trained YOLO11s detector.
+- `model/FUNIE-GAN/best_generator.zip` — FUnIE-GAN V2 generator.
+- `best_efficientnet_b0_cleaned.zip` — cleaned 32-class EfficientNet checkpoint.
+
+These files total about 47 MB. They are intentionally excluded from the GitHub repository and must be uploaded to this Space. `AquaVision_Classification_100plus/class_mapping.json` and `imagefolder_class_to_idx.json` are included in the source.
 
 ## Run locally
 
@@ -20,22 +33,11 @@ py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
-streamlit run app/streamlit_app.py
+pip install gradio spaces
+python app.py
 ```
 
-You can also run `run_app.bat` on Windows after installing dependencies.
-
-## Hugging Face Spaces deployment
-
-This repository is configured for a Docker Space. Create a model repository and upload the three trained checkpoints there with these paths:
-
-- `models/detector.pt` — the trained YOLO11s PyTorch checkpoint (`best(V4).pt`).
-- `models/generator.zip` — the FUnIE-GAN V2 generator checkpoint.
-- `models/classifier.zip` — the cleaned EfficientNet-B0 checkpoint.
-
-Set the Space variable `AQUAVISION_MODEL_REPO` to that model repository ID, such as `your-account/aquavision-models`. For a private model repository, also add an access token as the Space secret `HF_TOKEN`. For a public model repository, no token is needed.
-
-The Space uses CPU by default. It can use CUDA if you select GPU hardware in the Space settings.
+Hugging Face Spaces provides Gradio and `spaces` in its runtime.
 
 ## Model assets for local use
 
