@@ -1,12 +1,3 @@
----
-title: AquaVision
-emoji: 🌊
-colorFrom: blue
-colorTo: green
-sdk: gradio
-python_version: "3.12"
-app_file: app.py
----
 
 # AquaVision
 
